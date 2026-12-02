@@ -562,3 +562,33 @@ func TestAnonGitConcurrency(t *testing.T) {
 		}
 	})
 }
+
+// TestAnonChallengeBits: unset resolves to the default, a negative
+// value survives as "disabled", and an absurd difficulty is refused.
+func TestAnonChallengeBits(t *testing.T) {
+	load := func(t *testing.T, env string) (Config, error) {
+		t.Helper()
+		t.Setenv("SHITHUB_STORAGE__REPOS_ROOT", "/tmp/repos")
+		t.Setenv("SHITHUB_CONFIG", filepath.Join(t.TempDir(), "absent.toml"))
+		if env != "" {
+			t.Setenv("SHITHUB_WEB__ANON_CHALLENGE_BITS", env)
+		}
+		return Load(nil)
+	}
+	for env, want := range map[string]int{"": 13, "16": 16, "-1": -1} {
+		t.Run("bits="+env, func(t *testing.T) {
+			cfg, err := load(t, env)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Web.AnonChallengeBits != want {
+				t.Fatalf("web.anon_challenge_bits = %d, want %d", cfg.Web.AnonChallengeBits, want)
+			}
+		})
+	}
+	t.Run("too high", func(t *testing.T) {
+		if _, err := load(t, "40"); err == nil {
+			t.Fatal("expected an error for 40 bits")
+		}
+	})
+}
