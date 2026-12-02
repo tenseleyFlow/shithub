@@ -24,7 +24,11 @@ ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # --config is mandatory on AIDE 0.18+ (Ubuntu 24); the binary won't
 # pick up /etc/aide/aide.conf implicitly. Match the path the package
 # ships and that aideinit / dailyaidecheck use.
-OUT="$(aide --config=/etc/aide/aide.conf --check 2>&1)"
+# Lowest CPU and I/O priority: the scan hashes the whole filesystem for
+# most of an hour on a 2-vCPU box that also serves the site. Without
+# this it took a full core every morning and, on top of any crawl,
+# tripped the DO cpu > 80% alert daily at 06:10-07:00 UTC.
+OUT="$(nice -n 19 ionice -c 3 aide --config=/etc/aide/aide.conf --check 2>&1)"
 RC=$?
 
 case "$RC" in
