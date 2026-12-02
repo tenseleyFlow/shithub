@@ -191,8 +191,12 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	deps := handlers.Deps{
-		Logger:       logger,
-		AnonGitShed:  middleware.AnonGitShed(middleware.DefaultAnonGitShedConfig(cfg.Web.AnonGitConcurrency)),
+		Logger:      logger,
+		AnonGitShed: middleware.AnonGitShed(middleware.DefaultAnonGitShedConfig(cfg.Web.AnonGitConcurrency)),
+		AnonChallenge: middleware.AnonChallenge(middleware.AnonChallengeConfig{
+			Bits:         cfg.Web.AnonChallengeBits,
+			CookieSecure: cfg.Session.Secure,
+		}),
 		TemplatesFS:  TemplatesFS(),
 		Renderer:     sharedRenderer,
 		StaticFS:     StaticFS(),
