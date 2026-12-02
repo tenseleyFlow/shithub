@@ -210,16 +210,27 @@ this, and neither does fail2ban or a firewall rule.
 
 ### 2. What already holds the line
 
-`web.anon_git_concurrency` caps anonymous concurrency on the
-git-backed read routes and sheds the rest with a 503 before the rate
-limiter's Postgres write. Check it is doing the work:
+Two gates sit in front of the git-backed read routes, in this order:
+
+- `web.anon_challenge_bits`: signed-out browsers solve a one-off
+  proof-of-work; a client with no JavaScript and no cookie jar gets a
+  1.5 KB interstitial (HTTP 200, so there is nothing to retry) and
+  never reaches git.
+- `web.anon_git_concurrency`: caps concurrency for whatever gets past
+  (and for non-HTML clients, which are not challenged) and sheds the
+  rest with a 503.
 
 ```sh
-curl -s localhost:8080/metrics | grep shithub_http_anon_git_requests_total
+curl -s localhost:8080/metrics | grep -E 'shithub_http_anon_(challenge|git)'
 ```
 
-A `shed` count climbing while `/explore` stays fast is the gate
-working. Signed-in users are not gated.
+`issued` climbing with `passed` flat is the challenge absorbing a
+crawl. `rejected` climbing means a client is replaying cookies across
+networks. `passed` climbing far beyond human traffic means the crawler
+has started solving: raise the bits (each +1 doubles its cost) and
+consider the edge rule below. Note the concurrency gate alone does
+*not* keep CPU low: it lets the crawl use every slot, and the 2026-12
+scraper retried each 503.
 
 ### 3. Mitigate at the edge
 

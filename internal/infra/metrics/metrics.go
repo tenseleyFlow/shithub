@@ -67,6 +67,17 @@ var (
 		},
 		[]string{"outcome"},
 	)
+	// AnonChallengeTotal counts anonymous HTML requests to git-backed
+	// read routes by browser-challenge outcome: issued (no cookie,
+	// interstitial served), passed (valid cookie), rejected (cookie
+	// present but invalid, interstitial served again).
+	AnonChallengeTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "shithub_http_anon_challenge_total",
+			Help: "Anonymous browser-challenge outcomes on git-backed read routes.",
+		},
+		[]string{"outcome"},
+	)
 )
 
 // DB pool metrics. Updated periodically by an observer goroutine that the
@@ -416,6 +427,7 @@ func init() {
 		HTTPInFlight,
 		PanicsTotal,
 		AnonGitRequestsTotal,
+		AnonChallengeTotal,
 		DBConnsAcquired,
 		DBConnsIdle,
 		DBConnsTotal,

@@ -40,6 +40,14 @@ crawl inside them (`runbooks/incidents.md#crawl-saturation`).
 
 A well-formed SHA or ref name that is not in the repository is a 404.
 
+Signed-out browsers also pass a one-off proof-of-work challenge before
+any git-backed read page (`web.anon_challenge_bits`): the first HTML
+request gets a small interstitial whose script computes a cookie and
+reloads. It exists because the scraper behind the 2026-11/12 crawls
+runs no JavaScript and keeps no cookies, so this turns it away before
+a git process starts. Clients that do not ask for HTML are not
+challenged.
+
 ## git plumbing
 
 * `repogit.Log(ctx, gitDir, opts)` — single `git log --format=...` call

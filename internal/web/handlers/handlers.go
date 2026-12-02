@@ -198,6 +198,12 @@ type Deps struct {
 	// internal/web/middleware/anongitshed.go). It runs first so a shed
 	// request never reaches the rate limiter's Postgres counter.
 	AnonGitShed func(http.Handler) http.Handler
+	// AnonChallenge, when non-nil, is mounted ahead of AnonGitShed. It
+	// makes anonymous browsers solve a one-off proof-of-work before
+	// they reach git-backed read routes, so clients that run no
+	// JavaScript never occupy a git slot (see
+	// internal/web/middleware/anonchallenge.go).
+	AnonChallenge func(http.Handler) http.Handler
 }
 
 // panicHandler implements middleware.PanicHandler. The recover middleware
@@ -328,6 +334,9 @@ func RegisterChi(r *chi.Mux, deps Deps) (*chi.Mux, middleware.PanicHandler, http
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Compress)
 		r.Use(middleware.Timeout(30 * time.Second))
+		if deps.AnonChallenge != nil {
+			r.Use(deps.AnonChallenge)
+		}
 		if deps.AnonGitShed != nil {
 			r.Use(deps.AnonGitShed)
 		}

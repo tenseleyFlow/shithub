@@ -11,9 +11,10 @@ import (
 )
 
 // TestAnonGitShed_RunsAheadOfHTMLRateLimit pins the wiring order in
-// the application group. The shed gate has to come first: a request
-// it rejects must not reach the rate limiter, whose counter is a
-// Postgres write. It also has to stay off the routes the rate limiter
+// the application group: browser challenge, then the shed gate, then
+// the rate limiter. A request the first two turn away must not reach
+// the rate limiter, whose counter is a Postgres write, and only
+// clients that passed the challenge should compete for git slots. It also has to stay off the routes the rate limiter
 // stays off (static, probes).
 func TestAnonGitShed_RunsAheadOfHTMLRateLimit(t *testing.T) {
 	t.Parallel()
@@ -33,6 +34,7 @@ func TestAnonGitShed_RunsAheadOfHTMLRateLimit(t *testing.T) {
 		TemplatesFS:   testTemplatesFS(t),
 		StaticFS:      testStaticFS(t),
 		LogoSVG:       `<svg xmlns="http://www.w3.org/2000/svg"><title>shithub</title></svg>`,
+		AnonChallenge: tag("challenge"),
 		AnonGitShed:   tag("shed"),
 		HTMLRateLimit: tag("ratelimit"),
 	}); err != nil {
@@ -44,8 +46,8 @@ func TestAnonGitShed_RunsAheadOfHTMLRateLimit(t *testing.T) {
 	if rw.Code != http.StatusOK {
 		t.Fatalf("GET /: status %d, want 200", rw.Code)
 	}
-	if len(order) != 2 || order[0] != "shed" || order[1] != "ratelimit" {
-		t.Fatalf("middleware order = %v, want [shed ratelimit]", order)
+	if len(order) != 3 || order[0] != "challenge" || order[1] != "shed" || order[2] != "ratelimit" {
+		t.Fatalf("middleware order = %v, want [challenge shed ratelimit]", order)
 	}
 
 	for _, path := range []string{"/healthz", "/static/logo/shithub.svg", "/robots.txt"} {

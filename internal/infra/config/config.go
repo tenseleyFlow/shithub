@@ -300,6 +300,10 @@ type StripeBillingConfig struct {
 }
 
 // WebConfig holds HTTP server settings.
+// defaultAnonChallengeBits mirrors middleware.DefaultAnonChallengeBits;
+// config cannot import the web layer.
+const defaultAnonChallengeBits = 13
+
 type WebConfig struct {
 	Addr            string        `toml:"addr"`
 	ReadTimeout     time.Duration `toml:"read_timeout"`
@@ -327,6 +331,12 @@ type WebConfig struct {
 	// counted. Zero picks the default, max(2, NumCPU); a negative
 	// value disables the gate.
 	AnonGitConcurrency int `toml:"anon_git_concurrency"`
+	// AnonChallengeBits is the proof-of-work difficulty (leading zero
+	// bits of a SHA-256) an anonymous browser must solve once before
+	// it may load git-backed read pages. Signed-in users and clients
+	// not asking for HTML are exempt. Zero picks the default (13); a
+	// negative value disables the challenge.
+	AnonChallengeBits int `toml:"anon_challenge_bits"`
 	// TrustedProxies lists the CIDR blocks whose X-Forwarded-For
 	// header the real-IP middleware honours. Anything arriving from
 	// outside these networks keys on its own RemoteAddr, so a forged
@@ -667,6 +677,12 @@ func Validate(c *Config) error {
 	}
 	if c.Web.AnonGitConcurrency == 0 {
 		c.Web.AnonGitConcurrency = max(2, runtime.NumCPU())
+	}
+	if c.Web.AnonChallengeBits == 0 {
+		c.Web.AnonChallengeBits = defaultAnonChallengeBits
+	}
+	if c.Web.AnonChallengeBits > 22 {
+		return fmt.Errorf("config: web.anon_challenge_bits: must be <= 22, got %d", c.Web.AnonChallengeBits)
 	}
 	if c.Tracing.Enabled && c.Tracing.Endpoint == "" {
 		return errors.New("config: tracing.endpoint is required when tracing.enabled=true")
