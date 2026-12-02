@@ -124,11 +124,14 @@ jobs:
                 HEAD:trunk
           }
 
+          # `status=$?` after `if mirror_push; then ...; fi` reads the
+          # exit status of the if statement, which is 0 when the
+          # condition fails and there is no else branch. That made this
+          # step report success for three months of rejected pushes.
+          # Capture the status from the command itself.
           status=0
           for attempt in 1 2 3 4 5; do
-            if mirror_push; then
-              exit 0
-            fi
+            mirror_push && exit 0
             status=$?
             if [ "$attempt" -eq 5 ]; then
               break
