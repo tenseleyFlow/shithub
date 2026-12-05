@@ -224,13 +224,33 @@ Two gates sit in front of the git-backed read routes, in this order:
 curl -s localhost:8080/metrics | grep -E 'shithub_http_anon_(challenge|git)'
 ```
 
-`issued` climbing with `passed` flat is the challenge absorbing a
-crawl. `rejected` climbing means a client is replaying cookies across
-networks. `passed` climbing far beyond human traffic means the crawler
-has started solving: raise the bits (each +1 doubles its cost) and
-consider the edge rule below. Note the concurrency gate alone does
+`issued` climbing with `solved` flat is the challenge absorbing a
+crawl. `solved` in the hundreds per minute, or
+`shithub_http_anon_challenge_bits` above its baseline, means part of
+the crawler runs a headless browser (first seen 2026-12-04, user agent
+`Lightpanda/1.0` among others). `over_budget` counts solves refused
+because one /16 produced too many. The concurrency gate alone does
 *not* keep CPU low: it lets the crawl use every slot, and the 2026-12
 scraper retried each 503.
+
+To see where the solvers come from, take addresses that sent a cookie
+on a git route from the Caddy log and look up their origin network:
+
+```sh
+dig +short TXT 125.190.87.87.origin.asn.cymru.com   # reversed octets
+```
+
+If they concentrate in a few prefixes with no signed-in or non-git
+traffic, drop those prefixes at the firewall:
+
+```sh
+ufw insert 1 deny from 87.87.176.0/20 comment "crawl <date> <network>"
+```
+
+On 2026-12-04 eight prefixes announced by GTT (AS3257) carried 64% of
+the served crawl and were blocked this way; `ufw status numbered` lists
+them. The network's abuse contact (`whois <ip>`, `OrgAbuseEmail`) is
+the only party that can identify its customer.
 
 ### 3. Mitigate at the edge
 
