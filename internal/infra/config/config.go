@@ -337,6 +337,16 @@ type WebConfig struct {
 	// not asking for HTML are exempt. Zero picks the default (13); a
 	// negative value disables the challenge.
 	AnonChallengeBits int `toml:"anon_challenge_bits"`
+	// AnonChallengeMaxBits caps how far the challenge difficulty may
+	// rise while new solves arrive faster than a human audience
+	// would produce. Zero picks the default (18); a value at or
+	// below AnonChallengeBits turns adaptation off.
+	AnonChallengeMaxBits int `toml:"anon_challenge_max_bits"`
+	// AnonChallengeNetworkSolves is how many new challenge solves one
+	// /16 (IPv4) or /32 (IPv6) may make per 10 minutes before further
+	// solves from it are refused. Zero picks the default (20); a
+	// negative value disables the budget.
+	AnonChallengeNetworkSolves int `toml:"anon_challenge_network_solves"`
 	// TrustedProxies lists the CIDR blocks whose X-Forwarded-For
 	// header the real-IP middleware honours. Anything arriving from
 	// outside these networks keys on its own RemoteAddr, so a forged
@@ -683,6 +693,15 @@ func Validate(c *Config) error {
 	}
 	if c.Web.AnonChallengeBits > 22 {
 		return fmt.Errorf("config: web.anon_challenge_bits: must be <= 22, got %d", c.Web.AnonChallengeBits)
+	}
+	if c.Web.AnonChallengeMaxBits == 0 {
+		c.Web.AnonChallengeMaxBits = 18
+	}
+	if c.Web.AnonChallengeMaxBits > 22 {
+		return fmt.Errorf("config: web.anon_challenge_max_bits: must be <= 22, got %d", c.Web.AnonChallengeMaxBits)
+	}
+	if c.Web.AnonChallengeNetworkSolves == 0 {
+		c.Web.AnonChallengeNetworkSolves = 20
 	}
 	if c.Tracing.Enabled && c.Tracing.Endpoint == "" {
 		return errors.New("config: tracing.endpoint is required when tracing.enabled=true")

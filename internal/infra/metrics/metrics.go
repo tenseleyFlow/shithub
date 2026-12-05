@@ -69,14 +69,25 @@ var (
 	)
 	// AnonChallengeTotal counts anonymous HTML requests to git-backed
 	// read routes by browser-challenge outcome: issued (no cookie,
-	// interstitial served), passed (valid cookie), rejected (cookie
-	// present but invalid, interstitial served again).
+	// interstitial served), solved (valid solution exchanged for a
+	// pass), passed (valid pass), rejected (cookie present but
+	// invalid, interstitial served again), over_budget (valid
+	// solution from a network past its new-solve budget).
 	AnonChallengeTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "shithub_http_anon_challenge_total",
 			Help: "Anonymous browser-challenge outcomes on git-backed read routes.",
 		},
 		[]string{"outcome"},
+	)
+	// AnonChallengeBits is the difficulty currently being issued; it
+	// rises above the configured baseline while new solves are
+	// arriving faster than the threshold.
+	AnonChallengeBits = prometheus.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "shithub_http_anon_challenge_bits",
+			Help: "Proof-of-work difficulty currently issued to anonymous browsers.",
+		},
 	)
 )
 
@@ -428,6 +439,7 @@ func init() {
 		PanicsTotal,
 		AnonGitRequestsTotal,
 		AnonChallengeTotal,
+		AnonChallengeBits,
 		DBConnsAcquired,
 		DBConnsIdle,
 		DBConnsTotal,

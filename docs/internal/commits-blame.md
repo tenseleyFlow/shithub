@@ -48,6 +48,13 @@ runs no JavaScript and keeps no cookies, so this turns it away before
 a git process starts. Clients that do not ask for HTML are not
 challenged.
 
+Part of that fleet later moved to headless browsers that do solve it,
+once per source address. So the difficulty rises with the site-wide
+rate of new solves (`web.anon_challenge_max_bits`), and each /16 has a
+budget of new solves per ten minutes
+(`web.anon_challenge_network_solves`). A person solves once a week
+per browser and notices neither unless a crawl is in progress.
+
 ## git plumbing
 
 * `repogit.Log(ctx, gitDir, opts)` — single `git log --format=...` call

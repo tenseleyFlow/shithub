@@ -194,8 +194,10 @@ func Run(ctx context.Context, opts Options) error {
 		Logger:      logger,
 		AnonGitShed: middleware.AnonGitShed(middleware.DefaultAnonGitShedConfig(cfg.Web.AnonGitConcurrency)),
 		AnonChallenge: middleware.AnonChallenge(middleware.AnonChallengeConfig{
-			Bits:         cfg.Web.AnonChallengeBits,
-			CookieSecure: cfg.Session.Secure,
+			Bits:          cfg.Web.AnonChallengeBits,
+			MaxBits:       cfg.Web.AnonChallengeMaxBits,
+			NetworkSolves: cfg.Web.AnonChallengeNetworkSolves,
+			CookieSecure:  cfg.Session.Secure,
 		}),
 		TemplatesFS:  TemplatesFS(),
 		Renderer:     sharedRenderer,
