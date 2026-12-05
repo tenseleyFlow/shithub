@@ -592,3 +592,44 @@ func TestAnonChallengeBits(t *testing.T) {
 		}
 	})
 }
+
+// TestAnonChallengeAdaptiveKnobs: defaults resolve in Validate, a
+// negative network budget survives as "disabled", and an absurd cap
+// is refused.
+func TestAnonChallengeAdaptiveKnobs(t *testing.T) {
+	load := func(t *testing.T, env map[string]string) (Config, error) {
+		t.Helper()
+		t.Setenv("SHITHUB_STORAGE__REPOS_ROOT", "/tmp/repos")
+		t.Setenv("SHITHUB_CONFIG", filepath.Join(t.TempDir(), "absent.toml"))
+		for k, v := range env {
+			t.Setenv(k, v)
+		}
+		return Load(nil)
+	}
+	t.Run("defaults", func(t *testing.T) {
+		cfg, err := load(t, nil)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.Web.AnonChallengeMaxBits != 18 || cfg.Web.AnonChallengeNetworkSolves != 20 {
+			t.Fatalf("defaults: max_bits=%d network_solves=%d, want 18 and 20", cfg.Web.AnonChallengeMaxBits, cfg.Web.AnonChallengeNetworkSolves)
+		}
+	})
+	t.Run("explicit", func(t *testing.T) {
+		cfg, err := load(t, map[string]string{
+			"SHITHUB_WEB__ANON_CHALLENGE_MAX_BITS":       "13",
+			"SHITHUB_WEB__ANON_CHALLENGE_NETWORK_SOLVES": "-1",
+		})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.Web.AnonChallengeMaxBits != 13 || cfg.Web.AnonChallengeNetworkSolves != -1 {
+			t.Fatalf("got max_bits=%d network_solves=%d", cfg.Web.AnonChallengeMaxBits, cfg.Web.AnonChallengeNetworkSolves)
+		}
+	})
+	t.Run("cap too high", func(t *testing.T) {
+		if _, err := load(t, map[string]string{"SHITHUB_WEB__ANON_CHALLENGE_MAX_BITS": "30"}); err == nil {
+			t.Fatal("expected an error for max_bits=30")
+		}
+	})
+}
