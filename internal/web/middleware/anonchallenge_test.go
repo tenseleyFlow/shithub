@@ -3,6 +3,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -21,7 +22,7 @@ type challengeFixture struct {
 }
 
 func newChallengeFixture(cfg AnonChallengeConfig) *challengeFixture {
-	f := &challengeFixture{now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
+	f := &challengeFixture{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	if cfg.Now == nil {
 		cfg.Now = func() time.Time { return f.now }
 	}
@@ -70,10 +71,24 @@ func (f *challengeFixture) do(q challengeReq) *httptest.ResponseRecorder {
 	return rec
 }
 
-var challengeTokenRE = regexp.MustCompile(`var t="([0-9]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)",d=([0-9]+),`)
+var challengeTokenRE = regexp.MustCompile(`var t="(c\.[0-9]+\.[0-9]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)",d=([0-9]+),`)
 
-// solve does what the interstitial's script does: pull the token and
-// difficulty out of the page and brute-force the counter.
+func isInterstitial(rec *httptest.ResponseRecorder) bool {
+	return rec.Code == http.StatusOK && challengeTokenRE.MatchString(rec.Body.String())
+}
+
+func challengeBits(t *testing.T, body string) int {
+	t.Helper()
+	m := challengeTokenRE.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no challenge token in body: %s", body)
+	}
+	b, _ := strconv.Atoi(m[2])
+	return b
+}
+
+// solveChallenge does what the interstitial's script does: pull the
+// token and difficulty out of the page and brute-force the counter.
 func solveChallenge(t *testing.T, body string) string {
 	t.Helper()
 	m := challengeTokenRE.FindStringSubmatch(body)
@@ -90,16 +105,33 @@ func solveChallenge(t *testing.T, body string) string {
 	return ""
 }
 
-func TestAnonChallenge_IssuesInterstitialThenAdmitsSolvedCookie(t *testing.T) {
+// passCookie extracts the server-set pass from a response.
+func passCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == AnonChallengeCookie {
+			return c
+		}
+	}
+	t.Fatal("no pass cookie set")
+	return nil
+}
+
+// solveFrom runs the whole handshake for ip and returns the response
+// to the request that presented the solution.
+func (f *challengeFixture) solveFrom(t *testing.T, ip string) *httptest.ResponseRecorder {
+	t.Helper()
+	sol := solveChallenge(t, f.do(challengeReq{ip: ip}).Body.String())
+	return f.do(challengeReq{ip: ip, cookie: sol})
+}
+
+func TestAnonChallenge_SolveIsExchangedForPass(t *testing.T) {
 	t.Parallel()
 	f := newChallengeFixture(AnonChallengeConfig{Bits: 8, CookieSecure: true})
 
 	rec := f.do(challengeReq{})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d, want 200 (a 5xx is retried by the crawler)", rec.Code)
-	}
-	if f.reached != 0 {
-		t.Fatal("handler ran without a solved challenge")
+	if rec.Code != http.StatusOK || f.reached != 0 {
+		t.Fatalf("status %d reached %d, want a 200 interstitial (a 5xx is retried by the crawler)", rec.Code, f.reached)
 	}
 	for header, want := range map[string]string{
 		"Cache-Control": "no-store",
@@ -111,19 +143,38 @@ func TestAnonChallenge_IssuesInterstitialThenAdmitsSolvedCookie(t *testing.T) {
 		}
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"_shithub_bc"`, "; Secure", "Max-Age=604800", `href="/login"`, "<noscript>"} {
+	for _, want := range []string{`"_shithub_bc"`, "; Secure", "Max-Age=300", `href="/login"`, "<noscript>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("interstitial is missing %q", want)
 		}
 	}
 
-	cookie := solveChallenge(t, body)
-	if rec := f.do(challengeReq{cookie: cookie}); rec.Code != http.StatusNoContent || f.reached != 1 {
-		t.Fatalf("solved cookie: status %d reached %d, want 204 and 1", rec.Code, f.reached)
+	solved := f.do(challengeReq{cookie: solveChallenge(t, body)})
+	if solved.Code != http.StatusNoContent || f.reached != 1 {
+		t.Fatalf("solution: status %d reached %d, want the page", solved.Code, f.reached)
 	}
-	// Same /24, different host: still admitted.
-	if rec := f.do(challengeReq{cookie: cookie, ip: "203.0.113.200"}); rec.Code != http.StatusNoContent {
-		t.Errorf("same network: status %d, want 204", rec.Code)
+	pass := passCookie(t, solved)
+	if !pass.HttpOnly || !pass.Secure || pass.SameSite != http.SameSiteLaxMode || pass.MaxAge != 7*24*3600 || pass.Path != "/" {
+		t.Errorf("pass cookie attributes: %+v", pass)
+	}
+	if !strings.HasPrefix(pass.Value, "p.") {
+		t.Fatalf("pass value %q", pass.Value)
+	}
+
+	// The pass admits this address and its /24 neighbours, and does
+	// not mint a new pass each time.
+	for _, ip := range []string{"203.0.113.7", "203.0.113.200"} {
+		rec := f.do(challengeReq{cookie: pass.Value, ip: ip})
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("pass from %s: status %d, want 204", ip, rec.Code)
+		}
+		if len(rec.Result().Cookies()) != 0 {
+			t.Errorf("pass from %s: a cookie was set again", ip)
+		}
+	}
+	f.now = f.now.Add(8 * 24 * time.Hour)
+	if rec := f.do(challengeReq{cookie: pass.Value}); !isInterstitial(rec) {
+		t.Error("expired pass was admitted")
 	}
 }
 
@@ -131,41 +182,54 @@ func TestAnonChallenge_IssuesInterstitialThenAdmitsSolvedCookie(t *testing.T) {
 // can be wrong. Each must get the interstitial again, never the page.
 func TestAnonChallenge_RejectsInvalidCookies(t *testing.T) {
 	t.Parallel()
-	f := newChallengeFixture(AnonChallengeConfig{Bits: 8, TTL: time.Hour})
-	good := solveChallenge(t, f.do(challengeReq{}).Body.String())
-	parts := strings.Split(good, ".")
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 8})
+	sol := solveChallenge(t, f.do(challengeReq{}).Body.String())
+	p := strings.Split(sol, ".") // c, iat, bits, nonce, mac, counter
+	token := strings.Join(p[:5], ".")
+	pass := passCookie(t, f.do(challengeReq{cookie: sol})).Value
+	pp := strings.Split(pass, ".")
+	base := f.reached
 
-	// A counter that does not satisfy the proof of work.
 	unsolved := ""
 	for i := 0; ; i++ {
-		if !anonChallengeSolved(strings.Join(parts[:3], "."), strconv.Itoa(i), 8) {
-			unsolved = strings.Join(parts[:3], ".") + "." + strconv.Itoa(i)
+		if !anonChallengeSolved(token, strconv.Itoa(i), 8) {
+			unsolved = token + "." + strconv.Itoa(i)
 			break
 		}
 	}
-	later := strconv.FormatInt(f.now.Add(48*time.Hour).Unix(), 10)
-
+	later := strconv.FormatInt(f.now.Add(30*24*time.Hour).Unix(), 10)
 	cases := map[string]challengeReq{
-		"other network":    {cookie: good, ip: "198.51.100.7"},
-		"unsolved counter": {cookie: unsolved},
-		"forged expiry":    {cookie: later + "." + parts[1] + "." + parts[2] + "." + parts[3]},
-		"forged mac":       {cookie: parts[0] + "." + parts[1] + "." + strings.Repeat("A", len(parts[2])) + "." + parts[3]},
-		"missing counter":  {cookie: strings.Join(parts[:3], ".")},
-		"non-numeric":      {cookie: strings.Join(parts[:3], ".") + ".x"},
-		"garbage":          {cookie: "garbage"},
-		"oversized":        {cookie: strings.Repeat("9", 400)},
+		"solution from another network": {cookie: sol, ip: "198.51.100.7"},
+		"pass from another network":     {cookie: pass, ip: "198.51.100.7"},
+		"unsolved counter":              {cookie: unsolved},
+		"lowered bits":                  {cookie: fmt.Sprintf("c.%s.0.%s.%s.0", p[1], p[3], p[4])},
+		"forged issue time":             {cookie: fmt.Sprintf("c.%s.%s.%s.%s.%s", later, p[2], p[3], p[4], p[5])},
+		"forged challenge mac":          {cookie: fmt.Sprintf("c.%s.%s.%s.%s.%s", p[1], p[2], p[3], strings.Repeat("A", len(p[4])), p[5])},
+		"missing counter":               {cookie: token},
+		"non-numeric counter":           {cookie: token + ".x"},
+		"forged pass expiry":            {cookie: "p." + later + "." + pp[2]},
+		"forged pass mac":               {cookie: "p." + pp[1] + "." + strings.Repeat("A", len(pp[2]))},
+		"challenge mac reused as pass":  {cookie: "p." + p[1] + "." + p[4]},
+		"garbage":                       {cookie: "garbage"},
+		"oversized":                     {cookie: strings.Repeat("9", 400)},
 	}
 	for name, q := range cases {
-		before := f.reached
-		rec := f.do(q)
-		if f.reached != before || rec.Code != http.StatusOK || !challengeTokenRE.MatchString(rec.Body.String()) {
-			t.Errorf("%s: reached handler or no interstitial (status %d)", name, rec.Code)
+		if rec := f.do(q); f.reached != base || !isInterstitial(rec) {
+			t.Errorf("%s: reached the handler or got no interstitial (status %d)", name, rec.Code)
+			base = f.reached
 		}
 	}
+}
 
-	f.now = f.now.Add(2 * time.Hour)
-	if before := f.reached; f.do(challengeReq{cookie: good}).Code != http.StatusOK || f.reached != before {
-		t.Error("expired cookie was admitted")
+// TestAnonChallenge_SolutionExpires: a challenge must be solved within
+// the solve window, so tokens cannot be collected now and used later.
+func TestAnonChallenge_SolutionExpires(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 8, SolveWindow: time.Minute})
+	sol := solveChallenge(t, f.do(challengeReq{}).Body.String())
+	f.now = f.now.Add(2 * time.Minute)
+	if rec := f.do(challengeReq{cookie: sol}); f.reached != 0 || !isInterstitial(rec) {
+		t.Fatal("a stale solution was accepted")
 	}
 }
 
@@ -173,9 +237,124 @@ func TestAnonChallenge_KeyIsPerInstance(t *testing.T) {
 	t.Parallel()
 	a := newChallengeFixture(AnonChallengeConfig{Bits: 8})
 	b := newChallengeFixture(AnonChallengeConfig{Bits: 8})
-	cookie := solveChallenge(t, a.do(challengeReq{}).Body.String())
-	if b.do(challengeReq{cookie: cookie}); b.reached != 0 {
-		t.Error("a cookie signed by another process key was admitted")
+	sol := solveChallenge(t, a.do(challengeReq{}).Body.String())
+	pass := passCookie(t, a.do(challengeReq{cookie: sol})).Value
+	for _, c := range []string{sol, pass} {
+		if b.do(challengeReq{cookie: c}); b.reached != 0 {
+			t.Error("a cookie signed by another process key was admitted")
+		}
+	}
+}
+
+// TestAnonChallenge_NetworkSolveBudget: a /16 gets a fixed number of
+// new solves per window. Past it, valid solutions are refused, while
+// passes already issued keep working and other networks are unaffected.
+func TestAnonChallenge_NetworkSolveBudget(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4, NetworkSolves: 3, NetworkWindow: 10 * time.Minute})
+
+	var firstPass string
+	for i := range 3 {
+		rec := f.solveFrom(t, fmt.Sprintf("198.18.%d.9", i))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("solve %d: status %d, want 204", i, rec.Code)
+		}
+		if i == 0 {
+			firstPass = passCookie(t, rec).Value
+		}
+	}
+	reached := f.reached
+	over := f.solveFrom(t, "198.18.77.9")
+	if f.reached != reached || over.Code != http.StatusOK {
+		t.Fatalf("fourth solve in the /16: status %d, handler reached=%v", over.Code, f.reached != reached)
+	}
+	if !strings.Contains(over.Body.String(), "Too many new visitors from your network") || isInterstitial(over) {
+		t.Errorf("over-budget body: %s", over.Body.String())
+	}
+	if len(over.Result().Cookies()) != 0 || over.Header().Get("X-Robots-Tag") != "noindex" {
+		t.Errorf("over-budget response set a cookie or lacks noindex")
+	}
+
+	if rec := f.do(challengeReq{ip: "198.18.0.9", cookie: firstPass}); rec.Code != http.StatusNoContent {
+		t.Errorf("existing pass in an over-budget network: status %d, want 204", rec.Code)
+	}
+	if rec := f.solveFrom(t, "198.19.0.9"); rec.Code != http.StatusNoContent {
+		t.Errorf("solve from a different /16: status %d, want 204", rec.Code)
+	}
+
+	f.now = f.now.Add(11 * time.Minute)
+	if rec := f.solveFrom(t, "198.18.78.9"); rec.Code != http.StatusNoContent {
+		t.Errorf("solve after the window rolled: status %d, want 204", rec.Code)
+	}
+}
+
+func TestAnonChallenge_NetworkBudgetDisabled(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4, NetworkSolves: -1})
+	for i := range 40 {
+		if rec := f.solveFrom(t, fmt.Sprintf("198.18.%d.9", i)); rec.Code != http.StatusNoContent {
+			t.Fatalf("solve %d: status %d with the budget disabled", i, rec.Code)
+		}
+	}
+}
+
+// TestAnonChallenge_DifficultyAdapts: bits rise by one when the global
+// solve rate reaches the threshold and by one more per doubling, stop
+// at MaxBits, and fall back when solving stops.
+func TestAnonChallenge_DifficultyAdapts(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4, MaxBits: 6, SolveRateThreshold: 4, NetworkSolves: -1})
+	issued := func() int { return challengeBits(t, f.do(challengeReq{ip: "192.0.2.1"}).Body.String()) }
+	solves := 0
+	solve := func(n int) {
+		for range n {
+			solves++
+			if rec := f.solveFrom(t, fmt.Sprintf("10.%d.%d.1", solves/250, solves%250)); rec.Code != http.StatusNoContent {
+				t.Fatalf("solve %d: status %d", solves, rec.Code)
+			}
+		}
+	}
+
+	if got := issued(); got != 4 {
+		t.Fatalf("idle: %d bits, want 4", got)
+	}
+	solve(3)
+	if got := issued(); got != 4 {
+		t.Errorf("below threshold: %d bits, want 4", got)
+	}
+	solve(1)
+	if got := issued(); got != 5 {
+		t.Errorf("at threshold (4/min): %d bits, want 5", got)
+	}
+	solve(4)
+	if got := issued(); got != 6 {
+		t.Errorf("at 2x threshold: %d bits, want 6", got)
+	}
+	solve(24)
+	if got := issued(); got != 6 {
+		t.Errorf("at 8x threshold: %d bits, want the cap of 6", got)
+	}
+
+	// A harder challenge issued during the surge must be solved at
+	// its own difficulty even after the rate has dropped.
+	hard := f.do(challengeReq{ip: "192.0.2.1"}).Body.String()
+	f.now = f.now.Add(3 * time.Minute)
+	if got := issued(); got != 4 {
+		t.Errorf("after the surge: %d bits, want 4", got)
+	}
+	if rec := f.do(challengeReq{ip: "192.0.2.1", cookie: solveChallenge(t, hard)}); rec.Code != http.StatusNoContent {
+		t.Errorf("solution to the 6-bit challenge: status %d, want 204", rec.Code)
+	}
+}
+
+func TestAnonChallenge_MaxBitsBelowBaseMeansNoAdaptation(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 5, MaxBits: 2, SolveRateThreshold: 1, NetworkSolves: -1})
+	for i := range 6 {
+		f.solveFrom(t, fmt.Sprintf("10.9.%d.1", i))
+	}
+	if got := challengeBits(t, f.do(challengeReq{}).Body.String()); got != 5 {
+		t.Errorf("%d bits, want the baseline 5", got)
 	}
 }
 
@@ -240,32 +419,45 @@ func TestAnonChallenge_DisabledAndClamped(t *testing.T) {
 			t.Errorf("bits=%d should disable the challenge", bits)
 		}
 	}
-	f := newChallengeFixture(AnonChallengeConfig{Bits: 64})
-	if body := f.do(challengeReq{}).Body.String(); !strings.Contains(body, ",d=22,") {
-		t.Errorf("difficulty was not clamped to 22")
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 64, MaxBits: 99})
+	body := f.do(challengeReq{}).Body.String()
+	if got := challengeBits(t, body); got != 22 {
+		t.Errorf("difficulty %d, want the clamp of 22", got)
 	}
-	if strings.Contains(f.do(challengeReq{}).Body.String(), "; Secure") {
+	if strings.Contains(body, "; Secure") {
 		t.Errorf("Secure attribute set without CookieSecure")
+	}
+}
+
+func TestWideNetworkKey(t *testing.T) {
+	t.Parallel()
+	for ip, want := range map[string]string{
+		"87.87.190.125":        "87.87.0.0/16",
+		"::ffff:87.87.190.125": "87.87.0.0/16",
+		"2001:db8:aa:bb::1":    "2001:db8::/32",
+		"not-an-ip":            "not-an-ip",
+	} {
+		if got := wideNetworkKey(ip); got != want {
+			t.Errorf("wideNetworkKey(%q) = %q, want %q", ip, got, want)
+		}
 	}
 }
 
 func TestAnonChallengeSolved(t *testing.T) {
 	t.Parallel()
-	// SHA-256("a.11") = 00 0f ...: 12 leading zero bits.
-	sum := "a"
 	var counter string
 	for i := 0; ; i++ {
-		if anonChallengeSolved(sum, strconv.Itoa(i), 12) {
+		if anonChallengeSolved("a", strconv.Itoa(i), 12) {
 			counter = strconv.Itoa(i)
 			break
 		}
 	}
 	for bits := 0; bits <= 12; bits++ {
-		if !anonChallengeSolved(sum, counter, bits) {
+		if !anonChallengeSolved("a", counter, bits) {
 			t.Errorf("a 12-bit solution must satisfy %d bits", bits)
 		}
 	}
-	if anonChallengeSolved(sum, "0", 30) {
-		t.Error("counter 0 unexpectedly solves 30 bits")
+	if anonChallengeSolved("a", "0", 30) || anonChallengeSolved("a", "0", -1) || anonChallengeSolved("a", "0", 999) {
+		t.Error("unexpected solve")
 	}
 }
