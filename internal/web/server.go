@@ -197,6 +197,7 @@ func Run(ctx context.Context, opts Options) error {
 			Bits:          cfg.Web.AnonChallengeBits,
 			MaxBits:       cfg.Web.AnonChallengeMaxBits,
 			NetworkSolves: cfg.Web.AnonChallengeNetworkSolves,
+			AllowHeadless: cfg.Web.AnonChallengeAllowHeadless,
 			CookieSecure:  cfg.Session.Secure,
 		}),
 		TemplatesFS:  TemplatesFS(),
