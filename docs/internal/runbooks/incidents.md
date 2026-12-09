@@ -233,6 +233,15 @@ because one /16 produced too many. The concurrency gate alone does
 *not* keep CPU low: it lets the crawl use every slot, and the 2026-12
 scraper retried each 503.
 
+`automation` counts requests refused because the User-Agent names a
+headless browser. If `solved` stays high while `automation` is flat,
+look at the User-Agents of served git pages in the Caddy log: a new
+self-declared marker belongs in `headlessMarkers`
+(`internal/web/middleware/anonchallenge.go`). Once the scraper forges
+an ordinary browser User-Agent and spreads over thousands of /16s
+(2026-12-09: ~3,300, each just inside the solve budget), the remaining
+lever is the sign-in wall for SHA-pinned URLs below.
+
 To see where the solvers come from, take addresses that sent a cookie
 on a git route from the Caddy log and look up their origin network:
 
