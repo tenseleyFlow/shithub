@@ -347,6 +347,11 @@ type WebConfig struct {
 	// solves from it are refused. Zero picks the default (20); a
 	// negative value disables the budget.
 	AnonChallengeNetworkSolves int `toml:"anon_challenge_network_solves"`
+	// AnonChallengeAllowHeadless lets clients whose User-Agent names
+	// a headless browser (Lightpanda, HeadlessChrome, PhantomJS) take
+	// the challenge. Default false: they are refused on the
+	// challenged routes while signed out.
+	AnonChallengeAllowHeadless bool `toml:"anon_challenge_allow_headless"`
 	// TrustedProxies lists the CIDR blocks whose X-Forwarded-For
 	// header the real-IP middleware honours. Anything arriving from
 	// outside these networks keys on its own RemoteAddr, so a forged

@@ -39,6 +39,7 @@ type challengeReq struct {
 	accept string
 	ip     string
 	cookie string
+	ua     string
 	user   *CurrentUser
 }
 
@@ -62,6 +63,9 @@ func (f *challengeFixture) do(q challengeReq) *httptest.ResponseRecorder {
 	}
 	if q.cookie != "" {
 		req.Header.Set("Cookie", AnonChallengeCookie+"="+q.cookie)
+	}
+	if q.ua != "" {
+		req.Header.Set("User-Agent", q.ua)
 	}
 	if q.user != nil {
 		req = req.WithContext(WithCurrentUserForTest(req.Context(), *q.user))
@@ -459,5 +463,65 @@ func TestAnonChallengeSolved(t *testing.T) {
 	}
 	if anonChallengeSolved("a", "0", 30) || anonChallengeSolved("a", "0", -1) || anonChallengeSolved("a", "0", 999) {
 		t.Error("unexpected solve")
+	}
+}
+
+// TestAnonChallenge_RefusesDeclaredHeadless: a client that names a
+// headless browser in its User-Agent gets the refusal page with or
+// without a valid pass, is never handed a challenge, and never
+// reaches the handler. Ordinary browsers and non-challenged requests
+// are unaffected.
+func TestAnonChallenge_RefusesDeclaredHeadless(t *testing.T) {
+	t.Parallel()
+	const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+	pass := passCookie(t, f.solveFrom(t, "203.0.113.7")).Value
+	base := f.reached
+
+	for _, ua := range []string{
+		"Lightpanda/1.0",
+		"lightpanda/2.3 (+bot)",
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36",
+		"Mozilla/5.0 (Unknown; Linux x86_64) AppleWebKit/538.1 (KHTML, like Gecko) PhantomJS/2.1.1 Safari/538.1",
+	} {
+		for _, cookie := range []string{"", pass} {
+			rec := f.do(challengeReq{ua: ua, cookie: cookie})
+			body := rec.Body.String()
+			if f.reached != base || rec.Code != http.StatusOK || isInterstitial(rec) ||
+				!strings.Contains(body, "Automated browsers are not served here") ||
+				rec.Header().Get("X-Robots-Tag") != "noindex" || len(rec.Result().Cookies()) != 0 {
+				t.Errorf("%q (pass=%v): status %d, reached=%v, body %.80q", ua, cookie != "", rec.Code, f.reached != base, body)
+				base = f.reached
+			}
+		}
+	}
+	if rec := f.do(challengeReq{ua: "Lightpanda/1.0", method: http.MethodHead}); rec.Body.Len() != 0 || f.reached != base {
+		t.Error("HEAD from a headless UA got a body or reached the handler")
+	}
+
+	if rec := f.do(challengeReq{ua: chrome, cookie: pass}); rec.Code != http.StatusNoContent {
+		t.Errorf("ordinary browser with a pass: status %d, want 204", rec.Code)
+	}
+	if rec := f.do(challengeReq{ua: chrome}); !isInterstitial(rec) {
+		t.Error("ordinary browser without a cookie should get the challenge")
+	}
+	// Routes and clients the challenge never applied to stay open.
+	alice := CurrentUser{ID: 7, Username: "alice"}
+	for name, q := range map[string]challengeReq{
+		"repo home":      {ua: "Lightpanda/1.0", path: "/acme/widgets"},
+		"non-html fetch": {ua: "Lightpanda/1.0", accept: "*/*"},
+		"signed in":      {ua: "Lightpanda/1.0", user: &alice},
+	} {
+		if rec := f.do(q); rec.Code != http.StatusNoContent {
+			t.Errorf("%s: status %d, want pass-through", name, rec.Code)
+		}
+	}
+}
+
+func TestAnonChallenge_AllowHeadless(t *testing.T) {
+	t.Parallel()
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4, AllowHeadless: true})
+	if rec := f.do(challengeReq{ua: "Lightpanda/1.0"}); !isInterstitial(rec) {
+		t.Fatal("with AllowHeadless a headless UA should get the ordinary challenge")
 	}
 }

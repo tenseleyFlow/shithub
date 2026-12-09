@@ -55,6 +55,10 @@ budget of new solves per ten minutes
 (`web.anon_challenge_network_solves`). A person solves once a week
 per browser and notices neither unless a crawl is in progress.
 
+A client whose User-Agent names a headless browser is refused on
+these routes without a challenge
+(`web.anon_challenge_allow_headless`).
+
 ## git plumbing
 
 * `repogit.Log(ctx, gitDir, opts)` — single `git log --format=...` call

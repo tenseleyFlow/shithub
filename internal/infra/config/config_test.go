@@ -627,6 +627,16 @@ func TestAnonChallengeAdaptiveKnobs(t *testing.T) {
 			t.Fatalf("got max_bits=%d network_solves=%d", cfg.Web.AnonChallengeMaxBits, cfg.Web.AnonChallengeNetworkSolves)
 		}
 	})
+	t.Run("allow headless", func(t *testing.T) {
+		cfg, err := load(t, nil)
+		if err != nil || cfg.Web.AnonChallengeAllowHeadless {
+			t.Fatalf("default: err=%v allow=%v, want false", err, cfg.Web.AnonChallengeAllowHeadless)
+		}
+		cfg, err = load(t, map[string]string{"SHITHUB_WEB__ANON_CHALLENGE_ALLOW_HEADLESS": "true"})
+		if err != nil || !cfg.Web.AnonChallengeAllowHeadless {
+			t.Fatalf("env override: err=%v allow=%v, want true", err, cfg.Web.AnonChallengeAllowHeadless)
+		}
+	})
 	t.Run("cap too high", func(t *testing.T) {
 		if _, err := load(t, map[string]string{"SHITHUB_WEB__ANON_CHALLENGE_MAX_BITS": "30"}); err == nil {
 			t.Fatal("expected an error for max_bits=30")

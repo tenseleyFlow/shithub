@@ -61,6 +61,12 @@ type AnonChallengeConfig struct {
 	NetworkSolves int
 	// NetworkWindow is the budget window. Zero means 10 minutes.
 	NetworkWindow time.Duration
+	// AllowHeadless lets clients whose User-Agent names a headless
+	// browser take the challenge like anyone else. By default they
+	// are refused outright: the 2026-12 scraper solved 18-bit
+	// challenges at 500 a minute while announcing itself as
+	// "Lightpanda/1.0".
+	AllowHeadless bool
 	// TTL is how long a pass cookie is honoured.
 	TTL time.Duration
 	// SolveWindow is how long a challenge may take to solve.
@@ -124,6 +130,11 @@ func AnonChallenge(cfg AnonChallengeConfig) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			if !cfg.AllowHeadless && declaresHeadless(r.UserAgent()) {
+				metrics.AnonChallengeTotal.WithLabelValues("automation").Inc()
+				writeChallengeStatic(w, r, anonChallengeAutomationPage)
+				return
+			}
 			ip := RealIPFromContext(r.Context(), r)
 			network := ratelimit.NetworkKey(ip)
 			ck, err := r.Cookie(AnonChallengeCookie)
@@ -139,7 +150,7 @@ func AnonChallenge(cfg AnonChallengeConfig) func(http.Handler) http.Handler {
 			case c.verifySolution(ck.Value, network):
 				if !c.admitSolve(wideNetworkKey(ip)) {
 					metrics.AnonChallengeTotal.WithLabelValues("over_budget").Inc()
-					writeChallengeOverBudget(w, r)
+					writeChallengeStatic(w, r, anonChallengeBudgetPage)
 					return
 				}
 				metrics.AnonChallengeTotal.WithLabelValues("solved").Inc()
@@ -165,6 +176,21 @@ func anonChallengeApplies(r *http.Request) bool {
 		return false
 	}
 	return wantsHTML(r)
+}
+
+// headlessMarkers are User-Agent substrings (lower case) by which
+// headless browsers announce themselves. Trivial to forge away, and
+// free to check for as long as a scraper does not bother.
+var headlessMarkers = []string{"lightpanda", "headlesschrome", "phantomjs"}
+
+func declaresHeadless(ua string) bool {
+	ua = strings.ToLower(ua)
+	for _, m := range headlessMarkers {
+		if strings.Contains(ua, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // wideNetworkKey masks ip to /16 (IPv4) or /32 (IPv6): the unit the
@@ -387,13 +413,14 @@ func (c *anonChallenger) writeChallenge(w http.ResponseWriter, r *http.Request, 
 		token, b, AnonChallengeCookie, int(c.cfg.SolveWindow/time.Second), secure)
 }
 
-// writeChallengeOverBudget answers a valid solve from a network that
-// has used up its new-solve budget. Also a 200, for the same reason.
-func writeChallengeOverBudget(w http.ResponseWriter, r *http.Request) {
+// writeChallengeStatic answers with one of the fixed refusal pages:
+// a valid solve from a network past its budget, or a self-declared
+// headless browser. Also a 200, for the same reason.
+func writeChallengeStatic(w http.ResponseWriter, r *http.Request, page string) {
 	challengeHeaders(w)
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
-		_, _ = w.Write([]byte(anonChallengeBudgetPage))
+		_, _ = w.Write([]byte(page))
 	}
 }
 
@@ -432,5 +459,15 @@ const anonChallengeBudgetPage = `<!doctype html>
 <h1>Too many new visitors from your network</h1>
 <p>shithub is limiting signed-out browsing from your network because of automated scraping. Try again in a few minutes.</p>
 <p><a href="/login">Sign in</a> to continue now.</p>
+</body></html>
+`
+
+const anonChallengeAutomationPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Automated browser · shithub</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1f2328}h1{margin:0 0 .75rem;font-size:1.25rem}p{margin:.5rem 0}</style>
+</head><body>
+<h1>Automated browsers are not served here</h1>
+<p>Repository pages are not available to headless browsers while signed out. To read a repository's contents and history, <code>git clone</code> it.</p>
+<p><a href="/login">Sign in</a> to browse.</p>
 </body></html>
 `
