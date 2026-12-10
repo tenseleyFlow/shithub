@@ -643,3 +643,17 @@ func TestAnonChallengeAdaptiveKnobs(t *testing.T) {
 		}
 	})
 }
+
+func TestAnonSHARequiresLogin(t *testing.T) {
+	t.Setenv("SHITHUB_STORAGE__REPOS_ROOT", "/tmp/repos")
+	t.Setenv("SHITHUB_CONFIG", filepath.Join(t.TempDir(), "absent.toml"))
+	cfg, err := Load(nil)
+	if err != nil || cfg.Web.AnonSHARequiresLogin {
+		t.Fatalf("default: err=%v on=%v, want off", err, cfg.Web.AnonSHARequiresLogin)
+	}
+	t.Setenv("SHITHUB_WEB__ANON_SHA_REQUIRES_LOGIN", "true")
+	cfg, err = Load(nil)
+	if err != nil || !cfg.Web.AnonSHARequiresLogin {
+		t.Fatalf("env override: err=%v on=%v, want on", err, cfg.Web.AnonSHARequiresLogin)
+	}
+}

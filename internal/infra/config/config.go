@@ -352,6 +352,11 @@ type WebConfig struct {
 	// the challenge. Default false: they are refused on the
 	// challenged routes while signed out.
 	AnonChallengeAllowHeadless bool `toml:"anon_challenge_allow_headless"`
+	// AnonSHARequiresLogin is an incident switch: signed-out requests
+	// for git-backed pages pinned to a full commit id get a sign-in
+	// page instead. Default false, because public commit permalinks
+	// are expected behaviour.
+	AnonSHARequiresLogin bool `toml:"anon_sha_requires_login"`
 	// TrustedProxies lists the CIDR blocks whose X-Forwarded-For
 	// header the real-IP middleware honours. Anything arriving from
 	// outside these networks keys on its own RemoteAddr, so a forged
