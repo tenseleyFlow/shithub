@@ -192,6 +192,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	deps := handlers.Deps{
 		Logger:      logger,
+		AnonSHAWall: middleware.AnonSHAWall(cfg.Web.AnonSHARequiresLogin),
 		AnonGitShed: middleware.AnonGitShed(middleware.DefaultAnonGitShedConfig(cfg.Web.AnonGitConcurrency)),
 		AnonChallenge: middleware.AnonChallenge(middleware.AnonChallengeConfig{
 			Bits:          cfg.Web.AnonChallengeBits,
