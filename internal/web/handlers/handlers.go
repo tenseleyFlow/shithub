@@ -204,6 +204,10 @@ type Deps struct {
 	// JavaScript never occupy a git slot (see
 	// internal/web/middleware/anonchallenge.go).
 	AnonChallenge func(http.Handler) http.Handler
+	// AnonSHAWall, when non-nil, is mounted ahead of AnonChallenge. It
+	// is the incident switch that requires sign-in for commit-pinned
+	// URLs; a walled request should cost nothing further.
+	AnonSHAWall func(http.Handler) http.Handler
 }
 
 // panicHandler implements middleware.PanicHandler. The recover middleware
@@ -334,6 +338,9 @@ func RegisterChi(r *chi.Mux, deps Deps) (*chi.Mux, middleware.PanicHandler, http
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Compress)
 		r.Use(middleware.Timeout(30 * time.Second))
+		if deps.AnonSHAWall != nil {
+			r.Use(deps.AnonSHAWall)
+		}
 		if deps.AnonChallenge != nil {
 			r.Use(deps.AnonChallenge)
 		}

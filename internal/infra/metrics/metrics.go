@@ -81,6 +81,14 @@ var (
 		},
 		[]string{"outcome"},
 	)
+	// AnonSHAWallTotal counts anonymous requests for commit-pinned
+	// URLs turned away by the sign-in wall (web.anon_sha_requires_login).
+	AnonSHAWallTotal = prometheus.NewCounter(
+		prometheus.CounterOpts{
+			Name: "shithub_http_anon_sha_wall_total",
+			Help: "Anonymous requests for commit-pinned URLs refused by the sign-in wall.",
+		},
+	)
 	// AnonChallengeBits is the difficulty currently being issued; it
 	// rises above the configured baseline while new solves are
 	// arriving faster than the threshold.
@@ -441,6 +449,7 @@ func init() {
 		AnonGitRequestsTotal,
 		AnonChallengeTotal,
 		AnonChallengeBits,
+		AnonSHAWallTotal,
 		DBConnsAcquired,
 		DBConnsIdle,
 		DBConnsTotal,

@@ -263,6 +263,16 @@ the only party that can identify its customer.
 
 ### 3. Mitigate at the edge
 
+Prefer the application switch over the Caddy rule: it serves a real
+sign-in page that returns the visitor to the URL, and honours every
+kind of signed-in session. Add
+`SHITHUB_WEB__ANON_SHA_REQUIRES_LOGIN=true` to the web environment
+file and restart `shithubd-web`; remove the line and restart to turn
+it off. `shithub_http_anon_sha_wall_total` counts what it refuses.
+While it is on, signed-out visitors cannot open commit permalinks.
+The Caddy rule below does the same job without a restart and before
+the request reaches shithubd.
+
 If the box is still saturated (TLS handshakes and access logging for
 the crawl cost CPU on their own), reject the crawl in Caddy: set
 `shithub_caddy_shed_anon_sha_urls: true` and re-render the Caddyfile,
