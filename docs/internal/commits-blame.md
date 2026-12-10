@@ -59,6 +59,10 @@ A client whose User-Agent names a headless browser is refused on
 these routes without a challenge
 (`web.anon_challenge_allow_headless`).
 
+As a last resort `web.anon_sha_requires_login` puts URLs pinned to a
+full commit id behind sign-in. It is off by default: signed-out
+visitors lose commit permalinks while it is on.
+
 ## git plumbing
 
 * `repogit.Log(ctx, gitDir, opts)` — single `git log --format=...` call
