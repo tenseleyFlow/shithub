@@ -525,3 +525,46 @@ func TestAnonChallenge_AllowHeadless(t *testing.T) {
 		t.Fatal("with AllowHeadless a headless UA should get the ordinary challenge")
 	}
 }
+
+// TestAnonChallenge_BrowserUserAgentCannotSkipByAccept: a client that
+// claims to be a browser is challenged even when it does not ask for
+// HTML. Raw content and clients that claim nothing stay exempt.
+func TestAnonChallenge_BrowserUserAgentCannotSkipByAccept(t *testing.T) {
+	t.Parallel()
+	const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
+	challenged := map[string]challengeReq{
+		"blob, */*":         {ua: chrome, accept: "*/*", path: "/acme/widgets/blob/trunk/README.md"},
+		"tree, */*":         {ua: chrome, accept: "*/*", path: "/acme/widgets/tree/trunk/internal"},
+		"commits, */*":      {ua: chrome, accept: "*/*"},
+		"commit, no accept": {ua: chrome, accept: "-", path: "/acme/widgets/commit/abc1234"},
+		"find, metalink":    {ua: chrome, accept: "*/*,application/metalink4+xml", path: "/acme/widgets/find/trunk"},
+	}
+	for name, q := range challenged {
+		f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+		if rec := f.do(q); f.reached != 0 || !isInterstitial(rec) {
+			t.Errorf("%s: status %d reached=%d, want the interstitial", name, rec.Code, f.reached)
+		}
+	}
+	alice := CurrentUser{ID: 7, Username: "alice"}
+	open := map[string]challengeReq{
+		"raw, browser UA, */*":     {ua: chrome, accept: "*/*", path: "/acme/widgets/raw/trunk/logo.png"},
+		"raw, browser UA, image/*": {ua: chrome, accept: "image/avif,image/webp,*/*", path: "/acme/widgets/raw/trunk/logo.png"},
+		"curl":                     {ua: "curl/8.7.1", accept: "*/*", path: "/acme/widgets/blob/trunk/README.md"},
+		"wget":                     {ua: "Wget/1.24.5", accept: "*/*", path: "/acme/widgets/blob/trunk/README.md"},
+		"go client":                {ua: "Go-http-client/2.0", accept: "-", path: "/acme/widgets/tree/trunk"},
+		"atom, browser UA":         {ua: chrome, accept: "*/*", path: "/acme/widgets/commits/trunk.atom"},
+		"signed in":                {ua: chrome, accept: "*/*", user: &alice},
+		"repo home":                {ua: chrome, accept: "*/*", path: "/acme/widgets"},
+	}
+	for name, q := range open {
+		f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+		if rec := f.do(q); rec.Code != http.StatusNoContent {
+			t.Errorf("%s: status %d, want pass-through", name, rec.Code)
+		}
+	}
+	// A browser asking for raw content as a page is still challenged.
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+	if rec := f.do(challengeReq{ua: chrome, path: "/acme/widgets/raw/trunk/README.md"}); !isInterstitial(rec) {
+		t.Errorf("raw with Accept: text/html: status %d, want the interstitial", rec.Code)
+	}
+}

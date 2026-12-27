@@ -164,10 +164,14 @@ func AnonChallenge(cfg AnonChallengeConfig) func(http.Handler) http.Handler {
 	}
 }
 
-// anonChallengeApplies: anonymous browsers asking for an HTML page on
-// a git-backed read route. Clients that do not ask for HTML (curl,
-// raw downloads, feed readers) are left to AnonGitShed, as are Atom
-// feeds whatever their Accept header says.
+// anonChallengeApplies: anonymous browsers on a git-backed read
+// route. A client counts as a browser if it asks for HTML, or if its
+// User-Agent claims to be one: the 2026-12 scraper sent a Chrome
+// User-Agent with "Accept: */*" to walk through the exemption meant
+// for curl. Clients that do neither (curl, wget, feed readers) are
+// left to AnonGitShed, as are Atom feeds. So is raw content whenever
+// HTML was not asked for: images and downloads hot-linked from other
+// sites arrive with a browser User-Agent and no first-party cookie.
 func anonChallengeApplies(r *http.Request) bool {
 	if !anonGitShedApplies(r) {
 		return false
@@ -175,7 +179,16 @@ func anonChallengeApplies(r *http.Request) bool {
 	if strings.HasSuffix(r.URL.Path, ".atom") {
 		return false
 	}
-	return wantsHTML(r)
+	if wantsHTML(r) {
+		return true
+	}
+	return strings.HasPrefix(r.UserAgent(), "Mozilla/") && !isRawPath(r.URL.Path)
+}
+
+// isRawPath matches /{owner}/{repo}/raw/...
+func isRawPath(p string) bool {
+	parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 4)
+	return len(parts) == 4 && parts[2] == "raw"
 }
 
 // headlessMarkers are User-Agent substrings (lower case) by which
