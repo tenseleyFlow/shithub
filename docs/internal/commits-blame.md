@@ -45,8 +45,9 @@ any git-backed read page (`web.anon_challenge_bits`): the first HTML
 request gets a small interstitial whose script computes a cookie and
 reloads. It exists because the scraper behind the 2026-11/12 crawls
 runs no JavaScript and keeps no cookies, so this turns it away before
-a git process starts. Clients that do not ask for HTML are not
-challenged.
+a git process starts. Clients that neither ask for HTML nor present a
+browser User-Agent (curl, feed readers) are not challenged, and `raw`
+is challenged only when HTML is asked for.
 
 Part of that fleet later moved to headless browsers that do solve it,
 once per source address. So the difficulty rises with the site-wide
