@@ -242,6 +242,11 @@ an ordinary browser User-Agent and spreads over thousands of /16s
 (2026-12-09: ~3,300, each just inside the solve budget), the remaining
 lever is the sign-in wall for SHA-pinned URLs below.
 
+`admitted` far above `solved` + `passed` means pages are being served
+without the challenge: look for a browser User-Agent with an odd
+`Accept` header (2026-12-26: Chrome UA with `Accept: */*`, since
+closed for everything but `raw`).
+
 To see where the solvers come from, take addresses that sent a cookie
 on a git route from the Caddy log and look up their origin network:
 
