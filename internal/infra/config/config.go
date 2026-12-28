@@ -352,6 +352,10 @@ type WebConfig struct {
 	// the challenge. Default false: they are refused on the
 	// challenged routes while signed out.
 	AnonChallengeAllowHeadless bool `toml:"anon_challenge_allow_headless"`
+	// AnonRawAllowBareBrowser serves raw files to signed-out clients
+	// that claim a browser User-Agent but send no Sec-Fetch-Site
+	// header. Default false: they are refused.
+	AnonRawAllowBareBrowser bool `toml:"anon_raw_allow_bare_browser"`
 	// AnonSHARequiresLogin is an incident switch: signed-out requests
 	// for git-backed pages pinned to a full commit id get a sign-in
 	// page instead. Default false, because public commit permalinks

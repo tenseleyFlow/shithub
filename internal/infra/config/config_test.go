@@ -657,3 +657,17 @@ func TestAnonSHARequiresLogin(t *testing.T) {
 		t.Fatalf("env override: err=%v on=%v, want on", err, cfg.Web.AnonSHARequiresLogin)
 	}
 }
+
+func TestAnonRawAllowBareBrowser(t *testing.T) {
+	t.Setenv("SHITHUB_STORAGE__REPOS_ROOT", "/tmp/repos")
+	t.Setenv("SHITHUB_CONFIG", filepath.Join(t.TempDir(), "absent.toml"))
+	cfg, err := Load(nil)
+	if err != nil || cfg.Web.AnonRawAllowBareBrowser {
+		t.Fatalf("default: err=%v allow=%v, want false", err, cfg.Web.AnonRawAllowBareBrowser)
+	}
+	t.Setenv("SHITHUB_WEB__ANON_RAW_ALLOW_BARE_BROWSER", "true")
+	cfg, err = Load(nil)
+	if err != nil || !cfg.Web.AnonRawAllowBareBrowser {
+		t.Fatalf("env override: err=%v allow=%v, want true", err, cfg.Web.AnonRawAllowBareBrowser)
+	}
+}
