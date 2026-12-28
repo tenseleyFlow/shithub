@@ -67,6 +67,12 @@ type AnonChallengeConfig struct {
 	// challenges at 500 a minute while announcing itself as
 	// "Lightpanda/1.0".
 	AllowHeadless bool
+	// AllowBareBrowserRaw serves raw content to clients that claim a
+	// browser User-Agent but send no fetch metadata. By default they
+	// are refused: every current browser sends Sec-Fetch-Site on
+	// every request, hot-linked images included, and the 2026-12
+	// scraper's HTTP library did not.
+	AllowBareBrowserRaw bool
 	// TTL is how long a pass cookie is honoured.
 	TTL time.Duration
 	// SolveWindow is how long a challenge may take to solve.
@@ -126,6 +132,11 @@ func AnonChallenge(cfg AnonChallengeConfig) func(http.Handler) http.Handler {
 	metrics.AnonChallengeBits.Set(float64(cfg.Bits))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !cfg.AllowBareBrowserRaw && forgedBrowserRaw(r) {
+				metrics.AnonChallengeTotal.WithLabelValues("forged").Inc()
+				writeForgedRaw(w, r)
+				return
+			}
 			if !anonChallengeApplies(r) {
 				next.ServeHTTP(w, r)
 				return
@@ -183,6 +194,26 @@ func anonChallengeApplies(r *http.Request) bool {
 		return true
 	}
 	return strings.HasPrefix(r.UserAgent(), "Mozilla/") && !isRawPath(r.URL.Path)
+}
+
+// forgedBrowserRaw: an anonymous raw request that claims to be a
+// browser, is not asking for a page (those are challenged), and
+// carries no fetch metadata.
+func forgedBrowserRaw(r *http.Request) bool {
+	return anonGitShedApplies(r) && isRawPath(r.URL.Path) &&
+		strings.HasPrefix(r.UserAgent(), "Mozilla/") && !wantsHTML(r) &&
+		r.Header.Get("Sec-Fetch-Site") == ""
+}
+
+func writeForgedRaw(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "text/plain; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Robots-Tag", "noindex")
+	w.WriteHeader(http.StatusForbidden)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write([]byte("Raw files are not served to automated clients posing as browsers. Use git clone, or sign in.\n"))
+	}
 }
 
 // isRawPath matches /{owner}/{repo}/raw/...
