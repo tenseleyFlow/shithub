@@ -60,6 +60,9 @@ A client whose User-Agent names a headless browser is refused on
 these routes without a challenge
 (`web.anon_challenge_allow_headless`).
 
+`raw` is refused to a client that presents a browser User-Agent
+without fetch metadata (`web.anon_raw_allow_bare_browser`).
+
 As a last resort `web.anon_sha_requires_login` puts URLs pinned to a
 full commit id behind sign-in. It is off by default: signed-out
 visitors lose commit permalinks while it is on.

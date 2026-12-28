@@ -247,6 +247,10 @@ without the challenge: look for a browser User-Agent with an odd
 `Accept` header (2026-12-26: Chrome UA with `Accept: */*`, since
 closed for everything but `raw`).
 
+`forged` counts raw downloads refused because a browser User-Agent
+came without a `Sec-Fetch-Site` header (2026-12-28: the scraper moved
+to raw files on branch refs once commit-pinned URLs were walled).
+
 To see where the solvers come from, take addresses that sent a cookie
 on a git route from the Caddy log and look up their origin network:
 

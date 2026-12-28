@@ -40,6 +40,7 @@ type challengeReq struct {
 	ip     string
 	cookie string
 	ua     string
+	fetch  string
 	user   *CurrentUser
 }
 
@@ -66,6 +67,9 @@ func (f *challengeFixture) do(q challengeReq) *httptest.ResponseRecorder {
 	}
 	if q.ua != "" {
 		req.Header.Set("User-Agent", q.ua)
+	}
+	if q.fetch != "" {
+		req.Header.Set("Sec-Fetch-Site", q.fetch)
 	}
 	if q.user != nil {
 		req = req.WithContext(WithCurrentUserForTest(req.Context(), *q.user))
@@ -547,8 +551,8 @@ func TestAnonChallenge_BrowserUserAgentCannotSkipByAccept(t *testing.T) {
 	}
 	alice := CurrentUser{ID: 7, Username: "alice"}
 	open := map[string]challengeReq{
-		"raw, browser UA, */*":     {ua: chrome, accept: "*/*", path: "/acme/widgets/raw/trunk/logo.png"},
-		"raw, browser UA, image/*": {ua: chrome, accept: "image/avif,image/webp,*/*", path: "/acme/widgets/raw/trunk/logo.png"},
+		"raw, browser UA, */*":     {ua: chrome, accept: "*/*", fetch: "cross-site", path: "/acme/widgets/raw/trunk/logo.png"},
+		"raw, browser UA, image/*": {ua: chrome, accept: "image/avif,image/webp,*/*", fetch: "same-origin", path: "/acme/widgets/raw/trunk/logo.png"},
 		"curl":                     {ua: "curl/8.7.1", accept: "*/*", path: "/acme/widgets/blob/trunk/README.md"},
 		"wget":                     {ua: "Wget/1.24.5", accept: "*/*", path: "/acme/widgets/blob/trunk/README.md"},
 		"go client":                {ua: "Go-http-client/2.0", accept: "-", path: "/acme/widgets/tree/trunk"},
@@ -566,5 +570,54 @@ func TestAnonChallenge_BrowserUserAgentCannotSkipByAccept(t *testing.T) {
 	f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
 	if rec := f.do(challengeReq{ua: chrome, path: "/acme/widgets/raw/trunk/README.md"}); !isInterstitial(rec) {
 		t.Errorf("raw with Accept: text/html: status %d, want the interstitial", rec.Code)
+	}
+}
+
+// TestAnonChallenge_RefusesForgedBrowserRaw: raw content is refused
+// to a client that claims a browser User-Agent but sends no fetch
+// metadata. Real browsers, honest tools and signed-in users get it.
+func TestAnonChallenge_RefusesForgedBrowserRaw(t *testing.T) {
+	t.Parallel()
+	const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"
+	const raw = "/acme/widgets/raw/trunk/tests/a.snap"
+	for name, q := range map[string]challengeReq{
+		"*/*":       {ua: chrome, accept: "*/*", path: raw},
+		"no accept": {ua: chrome, accept: "-", path: raw},
+		"head":      {ua: chrome, accept: "*/*", path: raw, method: http.MethodHead},
+	} {
+		f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+		rec := f.do(q)
+		if f.reached != 0 || rec.Code != http.StatusForbidden || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status %d reached=%d, want a 403", name, rec.Code, f.reached)
+		}
+		if q.method == http.MethodHead && rec.Body.Len() != 0 {
+			t.Errorf("%s: HEAD got a body", name)
+		}
+		if q.method == "" && !strings.Contains(rec.Body.String(), "git clone") {
+			t.Errorf("%s: body %q", name, rec.Body.String())
+		}
+	}
+	alice := CurrentUser{ID: 7, Username: "alice"}
+	for name, q := range map[string]challengeReq{
+		"browser, cross-site image": {ua: chrome, accept: "image/avif,*/*", fetch: "cross-site", path: raw},
+		"browser, typed url":        {ua: chrome, accept: "*/*", fetch: "none", path: raw},
+		"curl":                      {ua: "curl/8.7.1", accept: "*/*", path: raw},
+		"no user agent":             {accept: "*/*", path: raw},
+		"signed in":                 {ua: chrome, accept: "*/*", path: raw, user: &alice},
+		"not raw, not git":          {ua: chrome, accept: "*/*", path: "/acme/widgets"},
+	} {
+		f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+		if rec := f.do(q); rec.Code != http.StatusNoContent {
+			t.Errorf("%s: status %d, want pass-through", name, rec.Code)
+		}
+	}
+	// Asking for HTML is the challenge's business, not this check's.
+	f := newChallengeFixture(AnonChallengeConfig{Bits: 4})
+	if rec := f.do(challengeReq{ua: chrome, path: raw}); !isInterstitial(rec) {
+		t.Errorf("raw with Accept: text/html: status %d, want the interstitial", rec.Code)
+	}
+	f = newChallengeFixture(AnonChallengeConfig{Bits: 4, AllowBareBrowserRaw: true})
+	if rec := f.do(challengeReq{ua: chrome, accept: "*/*", path: raw}); rec.Code != http.StatusNoContent {
+		t.Errorf("AllowBareBrowserRaw: status %d, want pass-through", rec.Code)
 	}
 }

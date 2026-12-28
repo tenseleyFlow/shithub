@@ -73,7 +73,9 @@ var (
 	// pass), passed (valid pass), rejected (cookie present but
 	// invalid, interstitial served again), over_budget (valid
 	// solution from a network past its new-solve budget), automation
-	// (User-Agent names a headless browser; refused).
+	// (User-Agent names a headless browser; refused), forged (raw
+	// request with a browser User-Agent and no fetch metadata;
+	// refused).
 	AnonChallengeTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "shithub_http_anon_challenge_total",
