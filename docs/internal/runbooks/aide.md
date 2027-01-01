@@ -119,6 +119,17 @@ sudo systemctl start cron
 Or, surgically, comment out the `30 3 * * * /usr/local/bin/shithub-aide-check`
 line in `crontab -l`. Re-baseline + re-enable when done.
 
+## CPU budget
+
+The nightly check (06:00 UTC) runs at the lowest CPU and I/O priority
+inside a transient systemd scope with `CPUQuota=50%` — half of one core,
+25% of the 2-vCPU droplet. DigitalOcean's cpu alert counts niced time as
+busy, so priority alone let the scan push the box to 60–77% for most of
+an hour. Under the cap the run takes roughly twice as long (about 80–100
+minutes). To change the budget edit the `CPUQuota=` value in
+`/usr/local/bin/shithub-aide-check` (source:
+`deploy/ansible/roles/base/files/shithub-aide-check.sh`).
+
 ## What's watched, what isn't
 
 The default Debian config (`/etc/aide/aide.conf` and the snippets

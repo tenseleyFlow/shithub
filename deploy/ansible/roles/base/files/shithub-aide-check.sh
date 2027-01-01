@@ -28,7 +28,14 @@ ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # most of an hour on a 2-vCPU box that also serves the site. Without
 # this it took a full core every morning and, on top of any crawl,
 # tripped the DO cpu > 80% alert daily at 06:10-07:00 UTC.
-OUT="$(nice -n 19 ionice -c 3 aide --config=/etc/aide/aide.conf --check 2>&1)"
+#
+# Priority alone is not enough: DO's cpu alert counts niced time as
+# busy, and an idle box lets the scan take a whole core, so the last
+# stretch of the run sat at 60-77% of the droplet. The transient scope
+# caps it at half of one core (25% of a 2-vCPU box); the run takes
+# about twice as long and the exit code passes through unchanged.
+OUT="$(systemd-run --quiet --scope -p CPUQuota=50% \
+        nice -n 19 ionice -c 3 aide --config=/etc/aide/aide.conf --check 2>&1)"
 RC=$?
 
 case "$RC" in
